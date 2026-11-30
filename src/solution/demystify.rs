@@ -98,9 +98,7 @@ pub fn try_demystify_next_step<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usi
                     //increase the score by some amount proportional to how likely this state is to be a dead end
                     //the penalty multiplier is 1.0 if the success chance is 1.0, and 2.0 if the success chance is 0.0
                     let dead_end_chance = 1.0 - rate_success_chance(&working_gs, 4);
-                    let dead_end_chance_penalty_mult = dead_end_chance + 1.0;
-                    let penalty_score =
-                        ((base_score as f64) * dead_end_chance_penalty_mult) as usize;
+                    let penalty_score = base_score + ((1000.0 * dead_end_chance) as usize);
 
                     //apply a small bonus for solutions whose last poured color is also on top of one or more other bottles
                     //this is intended to be a tiebreaker for cases when multiple solutions would otherwise have equal scores
