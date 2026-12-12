@@ -59,6 +59,84 @@ impl Default for GenerationParams {
     }
 }
 
+/// Generates several [KnownGameState]s according to the given [GenerationParams]
+///
+/// See [GenerationParams] for details on the options available and how they interact with each other.
+///
+/// This guarantees every output state is solvable by first generating `state_count` states, then checking each
+/// to see if a solution can be found. Any unsolvable states are removed before being returned.
+///
+/// This means that it's possible for the return value to be arbitrarily shorter than `state_count`, and even possible
+/// for the return value to be entirely empty if every generated state was unsolvable. However, if the [GenerationParams]
+/// allow for solvable states, it's likely that the returned number of states will be close to `state_count`.
+/// The returned number of states will never exceed `state_count`.
+///
+/// Note that this tests generated states for solvability in parallel, making it faster for higher numbers of states
+/// than calling [generate_state] in a loop, but potentially slower for generating lower numbers of states (and with higher memory usage)
+pub fn generate_several_states<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, RngT: RngExt>(
+    rng: &mut RngT,
+    gen_params: GenerationParams,
+    state_count: usize
+) -> Vec<KnownGameState<MAX_BCOUNT, B_MAX_CAP>> {
+    // thread count is number of available hardware threads (defaulting to 4 if it can't be queried) or the number
+    // of states, whichever is smaller
+    let thread_count = std::thread::available_parallelism()
+        .map(|c| c.get())
+        .unwrap_or(4)
+        .min(state_count);
+
+    let mut unverified_states = Vec::with_capacity(state_count);
+    for _ in 0..state_count {
+        unverified_states.push(generate_state_unverified(rng, gen_params.clone()));
+    }
+
+    // create a work channel (will send possible solutions to workers for evaluation)
+    // and a result channel (will send scores for each solution from workers back to main thread)
+    let (work_send, work_recv) = crossbeam_channel::unbounded();
+    let (results_send, results_recv) = crossbeam_channel::unbounded();
+
+    std::thread::scope(|s| {
+        //spawn threads
+        for _ in 0..thread_count {
+            let work_recv = work_recv.clone();
+            let results_send = results_send.clone();
+            s.spawn(move || {
+                //keep looping until the main thread hangs up; for each loop, try to find a solution to the given state.
+                //if one is found, send the index of that state back; if no solution is found, send nothing
+                //then send (idx, solution, score) back to the main thread
+                while let Ok((state_idx, state)) = work_recv.recv() {
+                    if Solution::try_new(state, 0).is_some() {
+                        results_send
+                            .send(state_idx)
+                            .expect("main thread hung up before expected");
+                    }
+                }
+            });
+        }
+
+        //drop the main thread's copy of results_send
+        drop(results_send);
+
+        //send all the states with their indexes to the workers
+        for (state_idx, state) in unverified_states.iter().enumerate() {
+            work_send
+                .send((state_idx, state))
+                .expect("worker threads hung up before expected");
+        }
+        //drop the main thread's sender to indicate to the workers that there's no more work to do
+        drop(work_send);
+
+        //collect the results of the workers; for each solvable state idx they send back,
+        //put that state into this verified states vec
+        let mut verified_states = Vec::with_capacity(state_count);
+        while let Ok(idx) = results_recv.recv() {
+            let verified_state = unverified_states.get(idx).unwrap().clone();
+            verified_states.push(verified_state);
+        }
+        verified_states
+    })
+}
+
 /// Generates a single [KnownGameState] according to the given [GenerationParams]
 ///
 /// See [GenerationParams] for details on the options available and how they interact with each other.

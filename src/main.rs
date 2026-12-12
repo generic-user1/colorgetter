@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use colorgetter::{
     gamestate::{
-        generate_state, load_partial_gamestate_from_file, GameStateLoadError, GenerationParams
+        generate_several_states, load_partial_gamestate_from_file, GameStateLoadError,
+        GenerationParams
     },
     ui::{Ui, UiCreationError, UiRunError}
 };
@@ -98,9 +99,16 @@ enum GenerationError {
 /// Generate a series of gamestates
 fn generate_gamestates(out_directory: PathBuf, num_states: usize) -> Result<(), AppError> {
     let mut rng = rand::rng();
-    for state_num in 1..=num_states {
-        let (state, _) =
-            generate_state::<15, 15, _>(&mut rng, GenerationParams::default(), 0).unwrap();
+
+    let states =
+        generate_several_states::<15, 15, _>(&mut rng, GenerationParams::default(), num_states);
+    println!(
+        "Generated {} state(s) ({} less than desired)",
+        states.len(),
+        num_states - states.len()
+    );
+    for (state_idx, state) in states.into_iter().enumerate() {
+        let state_num = state_idx + 1;
         let state_file_name = format!("generated_gamestate_{:04}.json", state_num);
         let state_file_path = out_directory.join(state_file_name);
         let outfile = std::fs::File::create(&state_file_path).map_err(GenerationError::IOError)?;

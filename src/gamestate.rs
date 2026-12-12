@@ -20,7 +20,9 @@ pub use load_gamestate::{
 };
 
 mod generate;
-pub use generate::{generate_state, generate_state_unverified, GenerationParams};
+pub use generate::{
+    generate_several_states, generate_state, generate_state_unverified, GenerationParams
+};
 
 #[cfg(test)]
 mod pour_tests;
