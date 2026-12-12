@@ -7,7 +7,8 @@ use rand::{seq::SliceRandom, RngExt};
 use crate::{
     bottle::{Bottle, KnownBottle},
     colored_water::ColoredWaterIter,
-    gamestate::KnownGameState
+    gamestate::KnownGameState,
+    solution::Solution
 };
 
 /// Parameters for gamestate generation
@@ -61,7 +62,54 @@ impl Default for GenerationParams {
 /// Generates a single [KnownGameState] according to the given [GenerationParams]
 ///
 /// See [GenerationParams] for details on the options available and how they interact with each other.
+///
+/// This guarantees the output is solvable by first generating an unverified state and then checking to find a solution.
+/// If no solution can be found, tries again with the same generation params.
+///
+/// `attempt_limit` sets the maximum number of attempts before giving up and returning [None]. If set to 0,
+/// will continue attempting to generate a solvable state with no limit, potentially trying forever.
+///
+/// If a solution can be found, returns a 2-tuple `(generated_state, solution_length)`
 pub fn generate_state<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, RngT: RngExt>(
+    rng: &mut RngT,
+    gen_params: GenerationParams,
+    attempt_limit: usize
+) -> Option<(KnownGameState<MAX_BCOUNT, B_MAX_CAP>, usize)> {
+    match attempt_limit {
+        0 => loop {
+            let state = generate_state_unverified(rng, gen_params.clone());
+            if let Some(s) = Solution::try_new(&state, 0) {
+                let solution_len = s.take_pours().len();
+                break Some((state, solution_len));
+            }
+        },
+        1 => {
+            //no need to clone gen_params since we're only trying once
+            let state = generate_state_unverified(rng, gen_params);
+            Solution::try_new(&state, 0)
+                .map(|s| s.take_pours().len())
+                .map(|s_len| (state, s_len))
+        }
+        attempt_limit => {
+            for _ in 0..attempt_limit {
+                let state = generate_state_unverified(rng, gen_params.clone());
+                if let Some(s) = Solution::try_new(&state, 0) {
+                    let solution_len = s.take_pours().len();
+                    return Some((state, solution_len));
+                }
+            }
+            None
+        }
+    }
+}
+
+/// Generates a single [KnownGameState] according to the given [GenerationParams]
+///
+/// See [GenerationParams] for details on the options available and how they interact with each other.
+///
+/// This will generate a state relatively quickly but its output is not guaranteed to be solvable.
+/// See [generate_state] for an alternative that ensures its output is solvable.
+pub fn generate_state_unverified<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, RngT: RngExt>(
     rng: &mut RngT,
     gen_params: GenerationParams
 ) -> KnownGameState<MAX_BCOUNT, B_MAX_CAP> {
