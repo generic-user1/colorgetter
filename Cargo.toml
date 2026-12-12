@@ -18,3 +18,4 @@ clap = { version = "4.5.53", features = ["derive"] }
 crossbeam-channel = "0.5.15"
 glob = "0.3.3"
 hashbrown = "0.17.2"
+rand = "0.10.5"

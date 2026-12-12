@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use colorgetter::{
-    gamestate::{load_partial_gamestate_from_file, GameStateLoadError},
+    gamestate::{
+        generate_state, load_partial_gamestate_from_file, GameStateLoadError, GenerationParams
+    },
     ui::{Ui, UiCreationError, UiRunError}
 };
 
@@ -21,7 +23,11 @@ fn main() -> Result<(), AppError> {
             gamestate_file,
             verbose,
             num_repeats
-        } => test_demystification(gamestate_file, num_repeats, verbose)
+        } => test_demystification(gamestate_file, num_repeats, verbose),
+        Action::Generate {
+            out_directory,
+            num_states
+        } => generate_gamestates(out_directory, num_states)
     }
 }
 
@@ -76,6 +82,33 @@ fn test_demystification(
     demystification_test(&expanded_gamestate_files, num_repeats, verbose)
 }
 
+/// Reasons generation of gamestates may fail
+#[derive(Debug)]
+enum GenerationError {
+    /// Couldn't write file/other IO error related to file interaction
+    /// Note that this does not include IO errors related to console interaction
+    #[allow(dead_code)]
+    IOError(std::io::Error),
+
+    /// Couldn't serialize to json
+    #[allow(dead_code)]
+    SerializationError(serde_json::Error)
+}
+
+/// Generate a series of gamestates
+fn generate_gamestates(out_directory: PathBuf, num_states: usize) -> Result<(), AppError> {
+    let mut rng = rand::rng();
+    for state_num in 1..=num_states {
+        let state = generate_state::<15, 15, _>(&mut rng, GenerationParams::default());
+        let state_file_name = format!("generated_gamestate_{:04}.json", state_num);
+        let state_file_path = out_directory.join(state_file_name);
+        let outfile = std::fs::File::create(&state_file_path).map_err(GenerationError::IOError)?;
+        serde_json::to_writer(outfile, &state).map_err(GenerationError::SerializationError)?;
+    }
+
+    Ok(())
+}
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Args {
@@ -125,6 +158,17 @@ enum Action {
         /// If less than 1, will be interpreted as 1.
         #[arg(short, long, default_value_t = 1)]
         num_repeats: usize
+    },
+
+    /// Generate and save some number of gamestates
+    Generate {
+        /// Path to a directory where generated states will be saved.
+        #[arg(short, long, required = true)]
+        out_directory: PathBuf,
+
+        /// Number of states to generate
+        #[arg(short, long, default_value_t = 10)]
+        num_states: usize
     }
 }
 impl Default for Action {
@@ -153,7 +197,11 @@ enum AppError {
 
     /// Encountered a [UiRunError] while running some portion of the [Ui]
     #[allow(dead_code)]
-    UiRun(UiRunError)
+    UiRun(UiRunError),
+
+    /// Encountered a [GenerationError] while generating gamestates
+    #[allow(dead_code)]
+    GenerationError(GenerationError)
 }
 
 impl From<GameStateLoadError> for AppError {
@@ -169,5 +217,10 @@ impl From<UiCreationError> for AppError {
 impl From<UiRunError> for AppError {
     fn from(value: UiRunError) -> Self {
         Self::UiRun(value)
+    }
+}
+impl From<GenerationError> for AppError {
+    fn from(value: GenerationError) -> Self {
+        Self::GenerationError(value)
     }
 }

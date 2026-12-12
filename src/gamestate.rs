@@ -19,5 +19,8 @@ pub use load_gamestate::{
     load_gamestate_from_file, load_partial_gamestate_from_file, GameStateLoadError
 };
 
+mod generate;
+pub use generate::{generate_state, GenerationParams};
+
 #[cfg(test)]
 mod pour_tests;
