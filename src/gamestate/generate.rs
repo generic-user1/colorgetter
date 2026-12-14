@@ -73,11 +73,13 @@ impl Default for GenerationParams {
 ///
 /// Note that this tests generated states for solvability in parallel, making it faster for higher numbers of states
 /// than calling [generate_state] in a loop, but potentially slower for generating lower numbers of states (and with higher memory usage)
+///
+/// Each item in the return value is a 2-tuple `(generated_state, solution_length)`
 pub fn generate_several_states<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, RngT: RngExt>(
     rng: &mut RngT,
     gen_params: GenerationParams,
     state_count: usize
-) -> Vec<KnownGameState<MAX_BCOUNT, B_MAX_CAP>> {
+) -> Vec<(KnownGameState<MAX_BCOUNT, B_MAX_CAP>, usize)> {
     // thread count is number of available hardware threads (defaulting to 4 if it can't be queried) or the number
     // of states, whichever is smaller
     let thread_count = std::thread::available_parallelism()
@@ -90,8 +92,7 @@ pub fn generate_several_states<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, 
         unverified_states.push(generate_state_unverified(rng, gen_params.clone()));
     }
 
-    // create a work channel (will send possible solutions to workers for evaluation)
-    // and a result channel (will send scores for each solution from workers back to main thread)
+    // create a work channel and a result channel
     let (work_send, work_recv) = crossbeam_channel::unbounded();
     let (results_send, results_recv) = crossbeam_channel::unbounded();
 
@@ -102,12 +103,11 @@ pub fn generate_several_states<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, 
             let results_send = results_send.clone();
             s.spawn(move || {
                 //keep looping until the main thread hangs up; for each loop, try to find a solution to the given state.
-                //if one is found, send the index of that state back; if no solution is found, send nothing
-                //then send (idx, solution, score) back to the main thread
+                //if one is found, send the index of that state and the solution length back; if no solution is found, send nothing
                 while let Ok((state_idx, state)) = work_recv.recv() {
-                    if Solution::try_new(state, 0).is_some() {
+                    if let Some(s) = Solution::try_new(state, 0) {
                         results_send
-                            .send(state_idx)
+                            .send((state_idx, s.take_pours().len()))
                             .expect("main thread hung up before expected");
                     }
                 }
@@ -127,11 +127,11 @@ pub fn generate_several_states<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, 
         drop(work_send);
 
         //collect the results of the workers; for each solvable state idx they send back,
-        //put that state into this verified states vec
+        //put that state along with its solution length into this verified states vec
         let mut verified_states = Vec::with_capacity(state_count);
-        while let Ok(idx) = results_recv.recv() {
+        while let Ok((idx, solution_length)) = results_recv.recv() {
             let verified_state = unverified_states.get(idx).unwrap().clone();
-            verified_states.push(verified_state);
+            verified_states.push((verified_state, solution_length));
         }
         verified_states
     })

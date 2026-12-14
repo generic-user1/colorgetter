@@ -27,8 +27,9 @@ fn main() -> Result<(), AppError> {
         } => test_demystification(gamestate_file, num_repeats, verbose),
         Action::Generate {
             out_directory,
-            num_states
-        } => generate_gamestates(out_directory, num_states)
+            num_states,
+            verbose
+        } => generate_gamestates(out_directory, num_states, verbose)
     }
 }
 
@@ -97,7 +98,11 @@ enum GenerationError {
 }
 
 /// Generate a series of gamestates
-fn generate_gamestates(out_directory: PathBuf, num_states: usize) -> Result<(), AppError> {
+fn generate_gamestates(
+    out_directory: PathBuf,
+    num_states: usize,
+    verbose: bool
+) -> Result<(), AppError> {
     let mut rng = rand::rng();
 
     let states =
@@ -107,14 +112,28 @@ fn generate_gamestates(out_directory: PathBuf, num_states: usize) -> Result<(), 
         states.len(),
         num_states - states.len()
     );
-    for (state_idx, state) in states.into_iter().enumerate() {
+    let actual_num_states = states.len();
+    let mut total_solution_len = 0;
+    for (state_idx, (state, solution_len)) in states.into_iter().enumerate() {
         let state_num = state_idx + 1;
+        if verbose {
+            println!(
+                "State number {:04}: solved in {} pour(s)",
+                state_num, solution_len
+            );
+        }
+        total_solution_len += solution_len;
         let state_file_name = format!("generated_gamestate_{:04}.json", state_num);
         let state_file_path = out_directory.join(state_file_name);
         let outfile = std::fs::File::create(&state_file_path).map_err(GenerationError::IOError)?;
         serde_json::to_writer(outfile, &state).map_err(GenerationError::SerializationError)?;
     }
-
+    if verbose {
+        println!(
+            "Average solution length: {:.2} pour(s)",
+            (total_solution_len as f64) / (actual_num_states as f64)
+        )
+    }
     Ok(())
 }
 
@@ -177,7 +196,11 @@ enum Action {
 
         /// Number of states to generate
         #[arg(short, long, default_value_t = 10)]
-        num_states: usize
+        num_states: usize,
+
+        /// Whether to print extra information about generated states
+        #[arg(short, long)]
+        verbose: bool
     }
 }
 impl Default for Action {
