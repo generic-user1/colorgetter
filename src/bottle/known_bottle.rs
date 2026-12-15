@@ -265,6 +265,10 @@ impl<const MAX_CAP: usize> Bottle for KnownBottle<MAX_CAP> {
         self.content.is_empty()
     }
 
+    fn empty_units(&self) -> usize {
+        self.capacity - self.content.len()
+    }
+
     fn try_pour_in(
         &mut self,
         content_to_pour: ColoredWaterRun

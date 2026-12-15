@@ -193,12 +193,27 @@ pub trait Bottle {
     /// [Bottle::sample_content_at] repeatedly, up to [Bottle::capacity] times in the worst case.
     /// You should consider implementing this manually for better performance.
     fn is_empty(&self) -> bool {
+        self.empty_units() >= self.capacity()
+    }
+
+    /// Return whether this bottle is full (i.e. there is no index for which [Bottle::sample_content_at] returns [None]).
+    fn is_full(&self) -> bool {
+        self.empty_units() == 0
+    }
+
+    /// Return the number of empty units this bottle has (i.e. the number of indexes for which [Bottle::sample_content_at] returns [None])
+    ///
+    /// **Note**: The provided default implementation of this is iterative; it will call
+    /// [Bottle::sample_content_at] repeatedly, up to [Bottle::capacity] times in the worst case.
+    /// You should consider implementing this manually for better performance.
+    fn empty_units(&self) -> usize {
+        let mut count = 0;
         for idx in 0..self.capacity() {
-            if self.sample_content_at(idx).is_some() {
-                return false;
+            if self.sample_content_at(idx).is_none() {
+                count += 1;
             }
         }
-        true
+        count
     }
 
     /// Sample the color (known or unknown) in this bottle at the given index. If there is no color
