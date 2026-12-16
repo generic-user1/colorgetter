@@ -182,7 +182,7 @@ fn find_solving_pours<T: SolvableGameState>(
     while let Some((layer_idx, gamestate_to_try_idx)) = state.gamestates_to_try.pop_front() {
         let gamestate_to_try = state
             .all_gamestates
-            .get_by_left(&gamestate_to_try_idx)
+            .get_state(gamestate_to_try_idx)
             .unwrap();
         if layer_idx > max_depth && max_depth > 0 {
             // put the state we just popped off back onto gamestates_to_try so that someone looking
@@ -215,7 +215,7 @@ fn find_solving_pours<T: SolvableGameState>(
                 // only check this gamestate if we haven't already checked it
                 // this means it isn't in tried_gamestates (we didn't generate it)
                 // *and* it isn't the gamestate we started with
-                if state.all_gamestates.get_by_right(&new_gs).is_none() {
+                if !state.all_gamestates.contains_state(&new_gs) {
                     new_pours.push((new_gs, valid_pour.into()));
                 }
             }
@@ -227,8 +227,7 @@ fn find_solving_pours<T: SolvableGameState>(
             // second, since we no longer need gamestate_to_try, we're no longer borrowing immutably from all_gamestates;
             // so we are allowed to borrow mutably from it (required to add new gamestates to it)
             for (new_gs, pour) in new_pours.into_iter() {
-                let new_gs_idx = state.all_gamestates.len();
-                state.all_gamestates.insert(new_gs_idx, new_gs);
+                let new_gs_idx = state.all_gamestates.insert(new_gs);
 
                 state
                     .tried_gamestates

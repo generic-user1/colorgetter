@@ -1,14 +1,48 @@
 //! Implementation of [SolutionState]
 
-use std::collections::{HashMap, VecDeque};
-
-use bimap::BiHashMap;
-
 use crate::gamestate::{Pour, SolvableGameState};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+
+/// Mapping of IDs to [SolvableGameState]s
+///
+/// Supports efficient retrieval of a state by its ID, and efficient checking whether a state exists.
+pub(super) struct GameStateMap<GamestateT: SolvableGameState> {
+    gamestates_by_id: Vec<Rc<GamestateT>>,
+    seen_gamestates: HashSet<Rc<GamestateT>>
+}
+
+impl<GamestateT: SolvableGameState> GameStateMap<GamestateT> {
+    pub fn new() -> Self {
+        Self {
+            gamestates_by_id: Vec::new(),
+            seen_gamestates: HashSet::new()
+        }
+    }
+
+    /// Inserts a new state and returns its ID
+    ///
+    /// IDs start at zero and increase by 1 for each inserted state
+    pub fn insert(&mut self, gs: GamestateT) -> usize {
+        let id = self.gamestates_by_id.len();
+        let gs = Rc::new(gs);
+        self.gamestates_by_id.push(gs.clone());
+        self.seen_gamestates.insert(gs);
+        id
+    }
+    ///Gets a state by its ID
+    pub fn get_state(&self, idx: usize) -> Option<&GamestateT> {
+        self.gamestates_by_id.get(idx).map(|rc| rc.as_ref())
+    }
+    ///Checks to see if a state exists
+    pub fn contains_state(&self, gs: &GamestateT) -> bool {
+        self.seen_gamestates.contains(gs)
+    }
+}
 
 /// Represents the state of a solution finding algorithm
 pub(super) struct SolutionState<GamestateT: SolvableGameState> {
-    /// Bijective mapping of numeric IDs (left) to GameStates (right).
+    /// Mapping of numeric IDs to GameStates
     ///
     /// Exists for two reasons:
     /// - It allows us to pass around GameStates by ID; IDs are only 8 bytes,
@@ -16,7 +50,7 @@ pub(super) struct SolutionState<GamestateT: SolvableGameState> {
     ///   heir values of `MAX_BCOUNT` and `B_MAX_CAP`)
     /// - It allows us to easily check whether a GameState has been seen before so we can
     ///   skip redundant checks on GameStates that can be reached through multiple paths
-    pub all_gamestates: BiHashMap<usize, GamestateT>,
+    pub all_gamestates: GameStateMap<GamestateT>,
 
     /// Mapping of numeric GameState IDs (left) to 2-tuples `(source_id, pour)`.
     ///
@@ -44,16 +78,13 @@ impl<GamestateT: SolvableGameState> SolutionState<GamestateT> {
     /// that is ready to be passed into [Solution::find_solving_pours]
     pub fn new(gamestate_to_solve: &GamestateT) -> SolutionState<GamestateT> {
         // only generate GameStates once and reference them from here by index.
-        // GameStateIdx is an alias to some type we can use to uniquely index into this HashMap;
-        // We use an alias to make it more clear what we're doing
-        type GameStateIdx = usize;
-        let mut all_gamestates: BiHashMap<GameStateIdx, GamestateT> = BiHashMap::new();
-        all_gamestates.insert(0, gamestate_to_solve.clone()); // index is 0
+        let mut all_gamestates = GameStateMap::new();
+        all_gamestates.insert(gamestate_to_solve.clone()); // index is 0
 
         //map from gamestate to (source_gamestate, pour_for_source_gamestate)
         //this allows us to track gamestates
-        let tried_gamestates: HashMap<GameStateIdx, (GameStateIdx, Pour)> = HashMap::new();
-        let mut gamestates_to_try: VecDeque<(u8, GameStateIdx)> = VecDeque::new();
+        let tried_gamestates: HashMap<usize, (usize, Pour)> = HashMap::new();
+        let mut gamestates_to_try: VecDeque<(u8, usize)> = VecDeque::new();
         gamestates_to_try.push_back((0, 0)); // add our starting gamestate
 
         Self {
