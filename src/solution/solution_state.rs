@@ -1,7 +1,8 @@
 //! Implementation of [SolutionState]
 
 use crate::gamestate::{Pour, SolvableGameState};
-use std::collections::{HashMap, HashSet, VecDeque};
+use hashbrown::{HashMap, HashSet};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// Mapping of IDs to [SolvableGameState]s
