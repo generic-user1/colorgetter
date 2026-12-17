@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+#[cfg(feature = "generation")]
+use colorgetter::gamestate::{generate_several_states, GenerationParams};
 use colorgetter::{
-    gamestate::{
-        generate_several_states, load_partial_gamestate_from_file, GameStateLoadError,
-        GenerationParams
-    },
+    gamestate::{load_partial_gamestate_from_file, GameStateLoadError},
     ui::{Ui, UiCreationError, UiRunError}
 };
 
@@ -25,6 +24,7 @@ fn main() -> Result<(), AppError> {
             verbose,
             num_repeats
         } => test_demystification(gamestate_file, num_repeats, verbose),
+        #[cfg(feature = "generation")]
         Action::Generate {
             out_directory,
             num_states,
@@ -98,6 +98,7 @@ enum GenerationError {
 }
 
 /// Generate a series of gamestates
+#[cfg(feature = "generation")]
 fn generate_gamestates(
     out_directory: PathBuf,
     num_states: usize,
@@ -189,6 +190,7 @@ enum Action {
     },
 
     /// Generate and save some number of gamestates
+    #[cfg(feature = "generation")]
     Generate {
         /// Path to a directory where generated states will be saved.
         #[arg(short, long, required = true)]

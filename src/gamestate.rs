@@ -19,7 +19,9 @@ pub use load_gamestate::{
     load_gamestate_from_file, load_partial_gamestate_from_file, GameStateLoadError
 };
 
+#[cfg(feature = "generation")]
 mod generate;
+#[cfg(feature = "generation")]
 pub use generate::{
     generate_several_states, generate_state, generate_state_unverified, GenerationParams
 };
