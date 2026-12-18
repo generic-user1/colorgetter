@@ -6,7 +6,7 @@ use crate::{
     bottle::{Bottle, BottleSampleResult},
     colored_water::PartialColoredWaterUnit,
     gamestate::{GameState, KnownGameState, PartialGameState, PseudoPartialGameState},
-    solution::{try_demystify_next_step, Solution}
+    solution::{Solution, try_demystify_next_step}
 };
 
 /// The result of [auto_demystify]
@@ -69,8 +69,9 @@ pub fn auto_demystify<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
         //first thing we do: if the working state can be converted into a known state, do the conversion and return.
         if let Ok(working_state_as_known) = KnownGameState::try_from(working_gs.clone()) {
             //ensure our demystified initial_state matches our actual as_known state
-            let calculated_as_known = KnownGameState::try_from(initial_gs)
-            .expect("working state converted from partial to known, but initial state couldn't convert!");
+            let calculated_as_known = KnownGameState::try_from(initial_gs).expect(
+                "working state converted from partial to known, but initial state couldn't convert!"
+            );
             assert_eq!(
                 calculated_as_known, as_known,
                 "calculated state as known did not match actual as known"
@@ -160,17 +161,13 @@ pub fn auto_demystify<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
 
                     if let BottleSampleResult::KnownColor(color) =
                         working_bottle.sample_at(color_idx)
+                        && initial_bottle_sample_result == BottleSampleResult::UnknownColor
                     {
-                        if initial_bottle_sample_result == BottleSampleResult::UnknownColor {
-                            initial_bottle
-                                .try_set_color(
-                                    color_idx,
-                                    Some(PartialColoredWaterUnit::Color(color))
-                                )
-                                .expect(
-                                    "Failed to update initial bottle with working bottle's content"
-                                );
-                        }
+                        initial_bottle
+                            .try_set_color(color_idx, Some(PartialColoredWaterUnit::Color(color)))
+                            .expect(
+                                "Failed to update initial bottle with working bottle's content"
+                            );
                     }
                 }
             }
@@ -198,27 +195,26 @@ fn reveal_top_unknowns<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
 ) {
     for (working_bottle, known_bottle) in working_gs.bottles.iter_mut().zip(as_known.bottles.iter())
     {
-        if let Some(top_content_idx) = working_bottle.get_top_content_idx() {
-            if working_bottle.sample_content_at(top_content_idx)
+        if let Some(top_content_idx) = working_bottle.get_top_content_idx()
+            && working_bottle.sample_content_at(top_content_idx)
                 == Some(PartialColoredWaterUnit::UnknownColor)
-            {
-                //for each c_idx where the color in the known bottle matches the color at the top unknown unit,
-                //set the unknown color to the known color. this emulates revealing multiple units at a time
-                //when there are multiple of the same color in a row
-                let color = known_bottle.sample_known_color_at(top_content_idx).unwrap();
-                let mut c_idx = top_content_idx;
-                while known_bottle.sample_known_color_at(c_idx) == Some(color) {
-                    //set the color at c_idx to the known color
-                    working_bottle
-                        .try_set_color(c_idx, Some(PartialColoredWaterUnit::Color(color)))
-                        .expect("setting color failed while revealing top unknowns");
+        {
+            //for each c_idx where the color in the known bottle matches the color at the top unknown unit,
+            //set the unknown color to the known color. this emulates revealing multiple units at a time
+            //when there are multiple of the same color in a row
+            let color = known_bottle.sample_known_color_at(top_content_idx).unwrap();
+            let mut c_idx = top_content_idx;
+            while known_bottle.sample_known_color_at(c_idx) == Some(color) {
+                //set the color at c_idx to the known color
+                working_bottle
+                    .try_set_color(c_idx, Some(PartialColoredWaterUnit::Color(color)))
+                    .expect("setting color failed while revealing top unknowns");
 
-                    //decrement c_idx, or break out of while loop if c_idx is currently 0
-                    if let Some(new_c_idx) = c_idx.checked_sub(1) {
-                        c_idx = new_c_idx;
-                    } else {
-                        break;
-                    }
+                //decrement c_idx, or break out of while loop if c_idx is currently 0
+                if let Some(new_c_idx) = c_idx.checked_sub(1) {
+                    c_idx = new_c_idx;
+                } else {
+                    break;
                 }
             }
         }

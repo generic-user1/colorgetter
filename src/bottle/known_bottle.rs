@@ -276,10 +276,9 @@ impl<const MAX_CAP: usize> Bottle for KnownBottle<MAX_CAP> {
         if let Some(top_color) = self
             .get_top_color()
             .map(|c| ColoredWaterUnit::try_from(c).unwrap())
+            && top_color != content_to_pour.color
         {
-            if top_color != content_to_pour.color {
-                return Err(PourInError::MismatchedColors);
-            }
+            return Err(PourInError::MismatchedColors);
         }
 
         // Add ColoredWaterUnits to this Bottle for each unit in content_to_pour
@@ -311,10 +310,9 @@ impl<const MAX_CAP: usize> Bottle for KnownBottle<MAX_CAP> {
         if let Some(top_color) = self
             .get_top_color()
             .map(|c| ColoredWaterUnit::try_from(c).unwrap())
+            && top_color != content_to_pour.color
         {
-            if top_color != content_to_pour.color {
-                return Err(PourInError::MismatchedColors);
-            }
+            return Err(PourInError::MismatchedColors);
         }
 
         let empty_space = self.capacity - self.content.len();

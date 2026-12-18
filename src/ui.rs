@@ -1,7 +1,7 @@
 //! Implementation of a user interface for setting up [KnownGameState]s/[PartialGameState]s
 
 use std::{
-    io::{self, stdout, Write},
+    io::{self, Write, stdout},
     iter,
     marker::PhantomData,
     sync::Mutex,
@@ -11,21 +11,21 @@ use std::{
 use core::ops::Drop;
 
 use crossterm::{
+    QueueableCommand,
     cursor::{Hide, MoveDown, MoveTo, MoveToColumn, Show},
     event,
     style::{Attributes, Color, ContentStyle, Print},
     terminal::{
-        disable_raw_mode, enable_raw_mode, Clear, ClearType, EnterAlternateScreen,
-        LeaveAlternateScreen
-    },
-    QueueableCommand
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
+        enable_raw_mode
+    }
 };
 
 use crate::{
     bottle::{Bottle, BottleSampleResult},
     colored_water::PartialColoredWaterUnit,
     gamestate::{GameState, KnownGameState, PartialGameState, SolvableGameState},
-    solution::{try_demystify_next_step, Solution},
+    solution::{Solution, try_demystify_next_step},
     ui::setup_menu::save_menu_loop
 };
 
@@ -194,9 +194,9 @@ impl Ui {
 
                         if let BottleSampleResult::KnownColor(color) =
                             working_bottle.sample_at(color_idx)
+                            && initial_bottle_sample_result == BottleSampleResult::UnknownColor
                         {
-                            if initial_bottle_sample_result == BottleSampleResult::UnknownColor {
-                                initial_bottle
+                            initial_bottle
                                 .try_set_color(
                                     color_idx,
                                     Some(PartialColoredWaterUnit::Color(color))
@@ -204,7 +204,6 @@ impl Ui {
                                 .expect(
                                     "Failed to update initial bottle with working bottle's content"
                                 );
-                            }
                         }
                     }
                 }

@@ -1,4 +1,4 @@
-use super::{UiRunError, HIGHLIGHTED_STYLE};
+use super::{HIGHLIGHTED_STYLE, UiRunError};
 use crate::{
     bottle::{Bottle, PartialBottle},
     colored_water::{PartialColoredWaterIter, RevPartialColoredWaterIter},
@@ -9,11 +9,11 @@ mod save_menu;
 pub(super) use save_menu::save_menu_loop;
 
 use crossterm::{
+    QueueableCommand,
     cursor::{MoveDown, MoveRight, MoveToColumn},
     event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     style::{ContentStyle, Print, PrintStyledContent, StyledContent},
-    terminal::{Clear, ClearType},
-    QueueableCommand
+    terminal::{Clear, ClearType}
 };
 use heapless;
 use std::{io, num::NonZeroUsize};
@@ -320,10 +320,10 @@ impl<const MAX_BCOUNT: usize, const B_MAX_CAP: usize> SetupMenuState<MAX_BCOUNT,
             SetupCursorState::Content { b_idx, c_idx } => {
                 //if a specific bottle is set, and the b_idx and c_idx are not where we expect them to be,
                 //bail out before changing anything
-                if let Some(b_data) = &self.specific_bottle_data {
-                    if b_idx != b_data.bottle_idx || c_idx >= b_data.original_unknown_count {
-                        return Ok(false);
-                    }
+                if let Some(b_data) = &self.specific_bottle_data
+                    && (b_idx != b_data.bottle_idx || c_idx >= b_data.original_unknown_count)
+                {
+                    return Ok(false);
                 }
 
                 //change color of selected unit
@@ -379,10 +379,10 @@ impl<const MAX_BCOUNT: usize, const B_MAX_CAP: usize> SetupMenuState<MAX_BCOUNT,
             SetupCursorState::Content { b_idx, c_idx } => {
                 //if a specific bottle is set, and the b_idx and c_idx are not where we expect them to be,
                 //bail out before changing anything
-                if let Some(b_data) = &self.specific_bottle_data {
-                    if b_idx != b_data.bottle_idx || c_idx >= b_data.original_unknown_count {
-                        return Ok(false);
-                    }
+                if let Some(b_data) = &self.specific_bottle_data
+                    && (b_idx != b_data.bottle_idx || c_idx >= b_data.original_unknown_count)
+                {
+                    return Ok(false);
                 }
 
                 //change color of selected unit
@@ -492,12 +492,12 @@ impl<const MAX_BCOUNT: usize, const B_MAX_CAP: usize> SetupMenuState<MAX_BCOUNT,
         match self.c_state {
             SetupCursorState::Capacity { b_idx } => {
                 //ensure no specific bottle is set
-                if self.specific_bottle_data.is_none() {
-                    if let Some(bottle) = self.gs.bottles.get_mut(b_idx) {
-                        let added_cap = bottle.resize_in_place(bottle.capacity() + 1).is_ok();
-                        if added_cap {
-                            self.needs_screen_clear = true;
-                        }
+                if self.specific_bottle_data.is_none()
+                    && let Some(bottle) = self.gs.bottles.get_mut(b_idx)
+                {
+                    let added_cap = bottle.resize_in_place(bottle.capacity() + 1).is_ok();
+                    if added_cap {
+                        self.needs_screen_clear = true;
                     }
                 }
             }
@@ -505,12 +505,11 @@ impl<const MAX_BCOUNT: usize, const B_MAX_CAP: usize> SetupMenuState<MAX_BCOUNT,
                 //if a specific bottle is set, and the b_idx and c_idx are not where we expect them to be,
                 //bail out here. note that we'll also bail out if c_idx is pointing to the top unknown unit,
                 //making it impossible to select a unit above the top unknown
-                if let Some(b_data) = &self.specific_bottle_data {
-                    if b_idx != b_data.bottle_idx
-                        || c_idx >= (b_data.original_unknown_count.saturating_sub(1))
-                    {
-                        return Ok(false);
-                    }
+                if let Some(b_data) = &self.specific_bottle_data
+                    && (b_idx != b_data.bottle_idx
+                        || c_idx >= (b_data.original_unknown_count.saturating_sub(1)))
+                {
+                    return Ok(false);
                 }
 
                 //increment the selected color, ensuring we don't go out of capacity bounds
@@ -540,17 +539,17 @@ impl<const MAX_BCOUNT: usize, const B_MAX_CAP: usize> SetupMenuState<MAX_BCOUNT,
         match self.c_state {
             SetupCursorState::Capacity { b_idx } => {
                 //ensure no specific bottle is set
-                if self.specific_bottle_data.is_none() {
-                    if let Some(bottle) = self.gs.bottles.get_mut(b_idx) {
-                        //don't allow 0 capacity; a 0 capacity doesn't cause any serious problem but does look weird
-                        let new_capacity = bottle.capacity().saturating_sub(1);
-                        if new_capacity >= 1 {
-                            let removed_cap = bottle
-                                .resize_in_place(bottle.capacity().saturating_sub(1))
-                                .is_ok();
-                            if removed_cap {
-                                self.needs_screen_clear = true;
-                            }
+                if self.specific_bottle_data.is_none()
+                    && let Some(bottle) = self.gs.bottles.get_mut(b_idx)
+                {
+                    //don't allow 0 capacity; a 0 capacity doesn't cause any serious problem but does look weird
+                    let new_capacity = bottle.capacity().saturating_sub(1);
+                    if new_capacity >= 1 {
+                        let removed_cap = bottle
+                            .resize_in_place(bottle.capacity().saturating_sub(1))
+                            .is_ok();
+                        if removed_cap {
+                            self.needs_screen_clear = true;
                         }
                     }
                 }
@@ -558,10 +557,10 @@ impl<const MAX_BCOUNT: usize, const B_MAX_CAP: usize> SetupMenuState<MAX_BCOUNT,
             SetupCursorState::Content { b_idx, c_idx } => {
                 //if a specific bottle is set, and the b_idx and c_idx are not where we expect them to be,
                 //bail out before editing anything
-                if let Some(b_data) = &self.specific_bottle_data {
-                    if b_idx != b_data.bottle_idx || c_idx >= b_data.original_unknown_count {
-                        return Ok(false);
-                    }
+                if let Some(b_data) = &self.specific_bottle_data
+                    && (b_idx != b_data.bottle_idx || c_idx >= b_data.original_unknown_count)
+                {
+                    return Ok(false);
                 }
                 self.c_state = SetupCursorState::Content {
                     b_idx,
