@@ -1,9 +1,6 @@
 //! utilities for demystification of [PartialGameState]s into [KnownGameState](crate::gamestate::KnownGameState)s
 
-use std::{
-    collections::{HashMap, hash_map::Entry},
-    thread::{self, available_parallelism}
-};
+use std::thread::{self, available_parallelism};
 
 use crossbeam_channel::{self, Receiver};
 
@@ -260,7 +257,7 @@ fn revealed_bottle<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERL
 /// (i.e. a 100% chance for a dead-end)
 /// Returns 1.0 for gamestates with no top unit that is unknown.
 ///
-/// Does consider how likely each color is to appear, see [rate_color_probabilities].
+/// Does consider how likely each color is to appear
 ///
 /// If, somehow, there are multiple bottles whose topmost units are unknown, only tests with the first occurring unit.
 fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
@@ -268,8 +265,8 @@ fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
 ) -> f64 {
     //find the bottle with an unknown unit on top
     if let Some((bottle_idx, bottle)) = revealed_bottle(gamestate_to_rate) {
-        //once we have our bottle, calculate probabilities of this unit being each color, then start trying colors
-        let color_probabilities = rate_color_probabilities(gamestate_to_rate);
+        //once we have our bottle, calculate unknown counts, then start trying colors
+        let unknown_counts = unknown_counts(gamestate_to_rate);
         let top_idx = bottle.get_top_content_idx().unwrap();
 
         //this will be the sum of the probabilities of any successful outcome
@@ -281,19 +278,12 @@ fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
         //because we only need one sim_state, we could technically save this clone by taking
         //gamestate_to_rate instead of borrowing it, but weirdly, borrowing it and cloning appears to be slightly faster
         let mut sim_state = gamestate_to_rate.clone();
-        for color in ColoredWaterIter(None) {
-            //if this color has a 0 probability or isn't in the probabilities map, skip it entirely
-            match color_probabilities.get(&color).copied() {
-                None => continue,
-                Some(0.0) => continue,
-                Some(probability) => {
-                    sim_state.bottles[bottle_idx]
-                        .try_set_color(top_idx, Some(PartialColoredWaterUnit::Color(color)))
-                        .unwrap();
-                    if Solution::try_new(&sim_state, 0).is_some() {
-                        success_chance += probability;
-                    }
-                }
+        for (color, probability) in unknown_counts.into_probabilities() {
+            sim_state.bottles[bottle_idx]
+                .try_set_color(top_idx, Some(PartialColoredWaterUnit::Color(color)))
+                .unwrap();
+            if Solution::try_new(&sim_state, 0).is_some() {
+                success_chance += probability;
             }
         }
 
@@ -305,40 +295,70 @@ fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
     }
 }
 
-/// Given a gamestate, determine how likely it is that any one unknown color unit will end up being
-/// any of the posssible colors, based on how many appearances each color has.
-///
-/// Return value is a [HashMap] of [ColoredWaterUnit] keys to [f64] values where each value is a number from 0.0 to 1.0,
-/// with 0.0 indicating 0% chance of an unknown unit being that color and 1.0 indicating a 100% chance of an unknown unit being that color.
-///
-/// Mathematically, all the values in the return value should add up to precisely 1.0, though floating-point imprecision
-/// means they may add up to slightly more or less than this.
-///
-/// Makes some assumptions about the gamestate:
-///
-/// - The maximum number of units for any given color is the same as the capacity of the largest bottle.
-///   If bottles are of varying capacity, this means the estimations returned by this function will be incorrect in some way.
-///   This could lead to panicking - this issue may be resolved in the future
-///
-/// - If there are enough unknown units that all units of any particular color are unknown, this function will make a guess
-///   as to which color/colors are entirely unknown. This guess will probably be wrong, but the probabilities should still make sense.
-///
-/// - There is at least one unknown unit (if there aren't any unknown units, division by zero could occur)
-fn rate_color_probabilities<
-    const MAX_BCOUNT: usize,
-    const B_MAX_CAP: usize,
-    const ORDERLESS: bool
->(
-    gamestate_to_rate: &PartialGameState<MAX_BCOUNT, B_MAX_CAP, ORDERLESS>
-) -> HashMap<ColoredWaterUnit, f64> {
-    let unknown_counts = unknown_counts(gamestate_to_rate);
-
-    let unknown_unit_count = (unknown_counts.values().sum::<usize>()) as f64;
-    let mut probabilities = HashMap::new();
-    for (color, count) in unknown_counts.into_iter() {
-        probabilities.insert(color, (count as f64) / unknown_unit_count);
+/// A struct for tracking counts of different colors
+struct ColorCounts([Option<usize>; ColoredWaterUnit::count()]);
+impl ColorCounts {
+    pub const fn new() -> Self {
+        ColorCounts([None; ColoredWaterUnit::count()])
     }
-    probabilities
+    pub const fn get(&self, color: ColoredWaterUnit) -> Option<usize> {
+        self.0[color as usize]
+    }
+    pub const fn contains(&self, color: ColoredWaterUnit) -> bool {
+        self.get(color).is_some()
+    }
+    pub const fn set(&mut self, color: ColoredWaterUnit, new_count: usize) {
+        self.0[color as usize] = Some(new_count)
+    }
+    /// Adds 1 to the color count of the specified `color` and returns the new count
+    ///
+    /// If the color was previously not present, its count is set to 1.
+    pub const fn inc(&mut self, color: ColoredWaterUnit) -> usize {
+        let new = match self.0[color as usize] {
+            Some(prev) => prev + 1,
+            None => 1
+        };
+        self.0[color as usize] = Some(new);
+        new
+    }
+    /// Gets the total number of units
+    pub const fn total(&self) -> usize {
+        let mut idx = 0;
+        let mut sum = 0;
+        while idx < self.0.len() {
+            sum += match self.0[idx] {
+                Some(c) => c,
+                None => 0
+            };
+            idx += 1;
+        }
+        sum
+    }
+    /// Iterator over all present counts as 2-tuples `(color, count)`
+    pub fn into_iter(self) -> impl Iterator<Item = (ColoredWaterUnit, usize)> {
+        self.0.into_iter().enumerate().filter_map(|(idx, count)| {
+            count.map(|c| (ColoredWaterUnit::try_from_index(idx).unwrap(), c))
+        })
+    }
+
+    /// Iterator over all color probabilities, assuming that this ColorCounts represents the number of unknown units of each color
+    ///
+    /// If [ColorCounts::total] for this ColorCounts is zero, division by zero will occur.
+    ///
+    /// Returns probabilities only for present units with a nonzero count; probabilities will always be greater than 0.0
+    ///
+    /// Mathematically, all the values yielded by this iterator should add up to precisely 1.0, though floating-point imprecision
+    /// means they may add up to slightly more or less than this.
+    pub fn into_probabilities(self) -> impl Iterator<Item = (ColoredWaterUnit, f64)> {
+        let total_units = self.total() as f64;
+        self.into_iter().filter_map(move |(color, count)| {
+            if count > 0 {
+                Some((color, (count as f64) / total_units))
+            } else {
+                None
+            }
+        })
+    }
 }
 
 /// Given a gamestate, determine what actual colors its unknown units must be based on
@@ -357,10 +377,10 @@ fn rate_color_probabilities<
 ///   as to which color/colors are entirely unknown. This guess will probably be wrong, but the counts should still make sense.
 fn unknown_counts<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLESS: bool>(
     gs: &PartialGameState<MAX_BCOUNT, B_MAX_CAP, ORDERLESS>
-) -> HashMap<ColoredWaterUnit, usize> {
+) -> ColorCounts {
     //first, get color counts for known units, max capacity of the largest bottle,
     //and total number of unknown units
-    let mut known_color_counts: HashMap<ColoredWaterUnit, usize> = HashMap::new();
+    let mut known_color_counts = ColorCounts::new();
     let mut largest_cap_seen = 0;
     let mut unknown_unit_count = 0_usize;
     for bottle in gs.bottles.iter() {
@@ -371,14 +391,7 @@ fn unknown_counts<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLE
             for idx in 0..=top_idx {
                 match bottle.sample_content_at(idx) {
                     Some(PartialColoredWaterUnit::Color(color)) => {
-                        match known_color_counts.entry(color) {
-                            Entry::Occupied(mut e) => {
-                                *e.get_mut() = e.get() + 1;
-                            }
-                            Entry::Vacant(e) => {
-                                e.insert(1);
-                            }
-                        }
+                        known_color_counts.inc(color);
                     }
                     Some(PartialColoredWaterUnit::UnknownColor) => {
                         unknown_unit_count += 1;
@@ -391,20 +404,20 @@ fn unknown_counts<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLE
 
     //now we will find the number of missing units for each color, assuming
     //that there should be `largest_cap_seen` units of each color
-    let mut assumed_unknown_counts: HashMap<ColoredWaterUnit, usize> = HashMap::new();
+    let mut assumed_unknown_counts = ColorCounts::new();
     for (color, known_count) in known_color_counts.into_iter() {
         if known_count >= largest_cap_seen {
-            assumed_unknown_counts.insert(color, 0);
+            assumed_unknown_counts.set(color, 0);
         } else {
-            assumed_unknown_counts.insert(color, largest_cap_seen - known_count);
+            assumed_unknown_counts.set(color, largest_cap_seen - known_count);
         }
     }
     //it's possible there are colors entirely hidden - we check for this by comparing the sum of assumed_unknown_counts' values
     //to the total number of unknown units observed, and adding new colors until we meet the number of unknown units
-    'outer: while assumed_unknown_counts.values().sum::<usize>() < unknown_unit_count {
+    'outer: while assumed_unknown_counts.total() < unknown_unit_count {
         for possible_color in ColoredWaterIter(None) {
-            if let Entry::Vacant(e) = assumed_unknown_counts.entry(possible_color) {
-                e.insert(largest_cap_seen);
+            if !assumed_unknown_counts.contains(possible_color) {
+                assumed_unknown_counts.set(possible_color, largest_cap_seen);
                 continue 'outer;
             }
         }
@@ -414,7 +427,7 @@ fn unknown_counts<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLE
 
     //double check that our values line up
     assert_eq!(
-        assumed_unknown_counts.values().sum::<usize>(),
+        assumed_unknown_counts.total(),
         unknown_unit_count,
         "assumed unknown counts didn't sum to actual unknown count"
     );
