@@ -1,7 +1,7 @@
 //! utilities for demystification of [PartialGameState]s into [KnownGameState](crate::gamestate::KnownGameState)s
 
 use std::{
-    collections::{hash_map::Entry, HashMap},
+    collections::{HashMap, hash_map::Entry},
     thread::{self, available_parallelism}
 };
 
@@ -9,7 +9,7 @@ use crossbeam_channel::{self, Receiver};
 
 use super::*;
 use crate::{
-    bottle::Bottle,
+    bottle::{Bottle, PartialBottle},
     colored_water::{ColoredWaterIter, ColoredWaterUnit, PartialColoredWaterUnit},
     gamestate::{GameState, PartialGameState}
 };
@@ -207,7 +207,7 @@ fn shortest_with_path_to_best<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usiz
     let best_scoring_solution = solutions.swap_remove(best_scoring_solution_idx);
     let best_score = best_scoring_solution.score;
     let best_resulting_state = best_scoring_solution.resulting_state.clone();
-    let best_revealed_bottle_idx = revealed_bottle_idx(&best_resulting_state);
+    let best_revealed_bottle_idx = revealed_bottle(&best_resulting_state).map(|(idx, _)| idx);
 
     //look through other solutions to see if we can find a shorter one where there still exists a path
     //from its resulting state to the best scoring solution's resulting state
@@ -223,7 +223,8 @@ fn shortest_with_path_to_best<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usiz
         //If this solution does not reveal the same bottle as the current solution, we know up front
         //that there can't be a path from its state to the best state, so we can skip it.
         //Logically, all solutions should have a revealed bottle index but if they somehow don't, we skip it.
-        let this_revealed_bottle_idx = revealed_bottle_idx(&other_solution.resulting_state);
+        let this_revealed_bottle_idx =
+            revealed_bottle(&other_solution.resulting_state).map(|(idx, _)| idx);
         if this_revealed_bottle_idx.is_none()
             || this_revealed_bottle_idx != best_revealed_bottle_idx
         {
@@ -240,13 +241,13 @@ fn shortest_with_path_to_best<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usiz
     Some((solution_to_use, best_score))
 }
 
-/// Returns the index of a bottle with a revealed unknown color. If there are multiple, returns the lowest index. If there are no revealed unknown units, returns None.
-fn revealed_bottle_idx<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLESS: bool>(
+/// Returns the index of a bottle with a revealed unknown color, along with a reference to that bottle. If there are multiple, returns the lowest index. If there are no revealed unknown units, returns None.
+fn revealed_bottle<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLESS: bool>(
     gs: &PartialGameState<MAX_BCOUNT, B_MAX_CAP, ORDERLESS>
-) -> Option<usize> {
+) -> Option<(usize, &PartialBottle<B_MAX_CAP>)> {
     for (idx, bottle) in gs.bottles.iter().enumerate() {
         if bottle.get_top_color() == Some(PartialColoredWaterUnit::UnknownColor) {
-            return Some(idx);
+            return Some((idx, bottle));
         }
     }
     None
@@ -266,43 +267,42 @@ fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
     gamestate_to_rate: &PartialGameState<MAX_BCOUNT, B_MAX_CAP, true>
 ) -> f64 {
     //find the bottle with an unknown unit on top
-    for (bottle_idx, bottle) in gamestate_to_rate.bottles.iter().enumerate() {
-        if bottle.get_top_color() == Some(PartialColoredWaterUnit::UnknownColor) {
-            //once we have our bottle, calculate probabilities of this unit being each color, then start trying colors
-            let color_probabilities = rate_color_probabilities(gamestate_to_rate);
-            let top_idx = bottle.get_top_content_idx().unwrap();
+    if let Some((bottle_idx, bottle)) = revealed_bottle(gamestate_to_rate) {
+        //once we have our bottle, calculate probabilities of this unit being each color, then start trying colors
+        let color_probabilities = rate_color_probabilities(gamestate_to_rate);
+        let top_idx = bottle.get_top_content_idx().unwrap();
 
-            //this will be the sum of the probabilities of any successful outcome
-            let mut success_chance = 0.0;
+        //this will be the sum of the probabilities of any successful outcome
+        let mut success_chance = 0.0;
 
-            //sim_state will be the state we set a color in and try to find a solution for.
-            //since we're only making one change, and that change is in the same spot each time, we only
-            //actually need one sim_state for all tests and so we create it outside of the loop.
-            //because we only need one sim_state, we could technically save this clone by taking
-            //gamestate_to_rate instead of borrowing it, but weirdly, borrowing it and cloning appears to be slightly faster
-            let mut sim_state = gamestate_to_rate.clone();
-            for color in ColoredWaterIter(None) {
-                //if this color has a 0 probability or isn't in the probabilities map, skip it entirely
-                match color_probabilities.get(&color).copied() {
-                    None => continue,
-                    Some(0.0) => continue,
-                    Some(probability) => {
-                        sim_state.bottles[bottle_idx]
-                            .try_set_color(top_idx, Some(PartialColoredWaterUnit::Color(color)))
-                            .unwrap();
-                        if Solution::try_new(&sim_state, 0).is_some() {
-                            success_chance += probability;
-                        }
+        //sim_state will be the state we set a color in and try to find a solution for.
+        //since we're only making one change, and that change is in the same spot each time, we only
+        //actually need one sim_state for all tests and so we create it outside of the loop.
+        //because we only need one sim_state, we could technically save this clone by taking
+        //gamestate_to_rate instead of borrowing it, but weirdly, borrowing it and cloning appears to be slightly faster
+        let mut sim_state = gamestate_to_rate.clone();
+        for color in ColoredWaterIter(None) {
+            //if this color has a 0 probability or isn't in the probabilities map, skip it entirely
+            match color_probabilities.get(&color).copied() {
+                None => continue,
+                Some(0.0) => continue,
+                Some(probability) => {
+                    sim_state.bottles[bottle_idx]
+                        .try_set_color(top_idx, Some(PartialColoredWaterUnit::Color(color)))
+                        .unwrap();
+                    if Solution::try_new(&sim_state, 0).is_some() {
+                        success_chance += probability;
                     }
                 }
             }
-
-            //our result should be a number between 0.0 and 1.0, but imprecision may mean it's slightly out of bounds, so we clamp before returning
-            return success_chance.clamp(0.0, 1.0);
         }
+
+        //our result should be a number between 0.0 and 1.0, but imprecision may mean it's slightly out of bounds, so we clamp before returning
+        success_chance.clamp(0.0, 1.0)
+    } else {
+        //we reach here if there was no bottle with an unknown unit on top, return 1.0 by default
+        1.0
     }
-    //we reach here if there was no bottle with an unknown unit on top, return 1.0 by default
-    1.0
 }
 
 /// Given a gamestate, determine how likely it is that any one unknown color unit will end up being
