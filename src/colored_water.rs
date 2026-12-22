@@ -32,40 +32,16 @@ pub enum ColoredWaterUnit {
 }
 
 impl ColoredWaterUnit {
-    /// An array of colors in their specified order, laid out such that
-    /// each color is at the position corresponding with its discriminant.
-    ///
-    /// This is used to simplify conversion between some numeric value and the corresponding color,
-    /// and to simplify finding the 'next' and 'previous' colors
-    const UNIT_MAP: [Self; 12] = [
-        Self::Red,
-        Self::Maroon,
-        Self::Lime,
-        Self::Green,
-        Self::Aqua,
-        Self::Blue,
-        Self::Yellow,
-        Self::Orange,
-        Self::Pink,
-        Self::Purple,
-        Self::Tan,
-        Self::Brown
-    ];
-
     /// Return the 'next' variant, or [None] if there is no next variant
     pub const fn next(&self) -> Option<ColoredWaterUnit> {
         let new_idx = *self as usize + 1;
-        if new_idx >= Self::UNIT_MAP.len() {
-            None
-        } else {
-            Some(Self::UNIT_MAP[new_idx])
-        }
+        Self::try_from_index(new_idx)
     }
 
     /// Return the 'previous' variant, or [None] if there is no previous variant
     pub const fn prev(&self) -> Option<ColoredWaterUnit> {
         if let Some(new_idx) = (*self as usize).checked_sub(1) {
-            Some(Self::UNIT_MAP[new_idx])
+            Self::try_from_index(new_idx)
         } else {
             None
         }
@@ -73,25 +49,44 @@ impl ColoredWaterUnit {
 
     /// Return the 'first' variant
     pub const fn first() -> ColoredWaterUnit {
-        Self::Red
+        Self::try_from_index(0).unwrap()
     }
 
     /// Return the 'last' variant
     pub const fn last() -> ColoredWaterUnit {
-        Self::Brown
+        Self::try_from_index(Self::count() - 1).unwrap()
     }
 
     /// Return the number of variants
     pub const fn count() -> usize {
-        Self::UNIT_MAP.len()
+        let mut cnt = 0;
+        let mut color = Self::first();
+        loop {
+            cnt += 1;
+            if let Some(next_color) = color.next() {
+                color = next_color;
+            } else {
+                return cnt;
+            }
+        }
     }
 
     /// Return the variant corresponding to the given `index` or None if no such variant exists
     pub const fn try_from_index(index: usize) -> Option<ColoredWaterUnit> {
-        if index < Self::UNIT_MAP.len() {
-            Some(Self::UNIT_MAP[index])
-        } else {
-            None
+        match index {
+            0 => Some(Self::Red),
+            1 => Some(Self::Maroon),
+            2 => Some(Self::Lime),
+            3 => Some(Self::Green),
+            4 => Some(Self::Aqua),
+            5 => Some(Self::Blue),
+            6 => Some(Self::Yellow),
+            7 => Some(Self::Orange),
+            8 => Some(Self::Pink),
+            9 => Some(Self::Purple),
+            10 => Some(Self::Tan),
+            11 => Some(Self::Brown),
+            _ => None
         }
     }
 }
