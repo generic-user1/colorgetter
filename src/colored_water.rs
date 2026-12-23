@@ -32,6 +32,25 @@ pub enum ColoredWaterUnit {
 }
 
 impl ColoredWaterUnit {
+    /// Return the variant corresponding to the given `index` or None if no such variant exists
+    pub const fn try_from_index(index: usize) -> Option<ColoredWaterUnit> {
+        match index {
+            0 => Some(Self::Red),
+            1 => Some(Self::Maroon),
+            2 => Some(Self::Lime),
+            3 => Some(Self::Green),
+            4 => Some(Self::Aqua),
+            5 => Some(Self::Blue),
+            6 => Some(Self::Yellow),
+            7 => Some(Self::Orange),
+            8 => Some(Self::Pink),
+            9 => Some(Self::Purple),
+            10 => Some(Self::Tan),
+            11 => Some(Self::Brown),
+            _ => None
+        }
+    }
+
     /// Return the 'next' variant, or [None] if there is no next variant
     pub const fn next(&self) -> Option<ColoredWaterUnit> {
         let new_idx = *self as usize + 1;
@@ -68,25 +87,6 @@ impl ColoredWaterUnit {
             } else {
                 return cnt;
             }
-        }
-    }
-
-    /// Return the variant corresponding to the given `index` or None if no such variant exists
-    pub const fn try_from_index(index: usize) -> Option<ColoredWaterUnit> {
-        match index {
-            0 => Some(Self::Red),
-            1 => Some(Self::Maroon),
-            2 => Some(Self::Lime),
-            3 => Some(Self::Green),
-            4 => Some(Self::Aqua),
-            5 => Some(Self::Blue),
-            6 => Some(Self::Yellow),
-            7 => Some(Self::Orange),
-            8 => Some(Self::Pink),
-            9 => Some(Self::Purple),
-            10 => Some(Self::Tan),
-            11 => Some(Self::Brown),
-            _ => None
         }
     }
 }
