@@ -7,7 +7,7 @@ use crossbeam_channel::{self, Receiver};
 use super::*;
 use crate::{
     bottle::{Bottle, PartialBottle},
-    colored_water::{ColoredWaterIter, ColoredWaterUnit, PartialColoredWaterUnit},
+    colored_water::{ColoredWaterUnit, PartialColoredWaterUnit},
     gamestate::{GameState, PartialGameState}
 };
 
@@ -278,7 +278,7 @@ fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
         //because we only need one sim_state, we could technically save this clone by taking
         //gamestate_to_rate instead of borrowing it, but weirdly, borrowing it and cloning appears to be slightly faster
         let mut sim_state = gamestate_to_rate.clone();
-        for (color, probability) in unknown_counts.into_probabilities() {
+        for (color, probability) in unknown_counts.iter_probabilities() {
             sim_state.bottles[bottle_idx]
                 .try_set_color(top_idx, Some(PartialColoredWaterUnit::Color(color)))
                 .unwrap();
@@ -335,7 +335,7 @@ impl ColorCounts {
         sum
     }
     /// Iterator over all present counts as 2-tuples `(color, count)`
-    pub fn into_iter(self) -> impl Iterator<Item = (ColoredWaterUnit, usize)> {
+    pub fn iter_present(&self) -> impl Iterator<Item = (ColoredWaterUnit, usize)> {
         self.0.into_iter().enumerate().filter_map(|(idx, count)| {
             count.map(|c| (ColoredWaterUnit::try_from_index(idx).unwrap(), c))
         })
@@ -349,11 +349,22 @@ impl ColorCounts {
     ///
     /// Mathematically, all the values yielded by this iterator should add up to precisely 1.0, though floating-point imprecision
     /// means they may add up to slightly more or less than this.
-    pub fn into_probabilities(self) -> impl Iterator<Item = (ColoredWaterUnit, f64)> {
+    pub fn iter_probabilities(&self) -> impl Iterator<Item = (ColoredWaterUnit, f64)> {
         let total_units = self.total() as f64;
-        self.into_iter().filter_map(move |(color, count)| {
+        self.iter_present().filter_map(move |(color, count)| {
             if count > 0 {
                 Some((color, (count as f64) / total_units))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Iterator over all colors that are not present
+    pub fn iter_absent(&self) -> impl Iterator<Item = ColoredWaterUnit> {
+        self.0.into_iter().enumerate().filter_map(|(idx, count)| {
+            if count.is_none() {
+                Some(ColoredWaterUnit::try_from_index(idx).unwrap())
             } else {
                 None
             }
@@ -405,7 +416,7 @@ fn unknown_counts<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLE
     //now we will find the number of missing units for each color, assuming
     //that there should be `largest_cap_seen` units of each color
     let mut assumed_unknown_counts = ColorCounts::new();
-    for (color, known_count) in known_color_counts.into_iter() {
+    for (color, known_count) in known_color_counts.iter_present() {
         if known_count >= largest_cap_seen {
             assumed_unknown_counts.set(color, 0);
         } else {
@@ -414,15 +425,12 @@ fn unknown_counts<const MAX_BCOUNT: usize, const B_MAX_CAP: usize, const ORDERLE
     }
     //it's possible there are colors entirely hidden - we check for this by comparing the sum of assumed_unknown_counts' values
     //to the total number of unknown units observed, and adding new colors until we meet the number of unknown units
-    'outer: while assumed_unknown_counts.total() < unknown_unit_count {
-        for possible_color in ColoredWaterIter(None) {
-            if !assumed_unknown_counts.contains(possible_color) {
-                assumed_unknown_counts.set(possible_color, largest_cap_seen);
-                continue 'outer;
-            }
+    for possible_color in known_color_counts.iter_absent() {
+        if assumed_unknown_counts.total() >= unknown_unit_count {
+            break;
+        } else if !assumed_unknown_counts.contains(possible_color) {
+            assumed_unknown_counts.set(possible_color, largest_cap_seen);
         }
-        //if we reach this point, we ran out of possible colors before reaching our unknown unit count
-        panic!("not enough colors to satisfy all unknown units")
     }
 
     //double check that our values line up
