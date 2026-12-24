@@ -262,38 +262,63 @@ fn rate_success_chance<const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
     gamestate_to_rate: &PartialGameState<MAX_BCOUNT, B_MAX_CAP, true>,
     remaining_depth: usize
 ) -> f64 {
+    let remaining_depth = remaining_depth.saturating_sub(1);
     //find the bottle with an unknown unit on top
     if let Some((bottle_idx, bottle)) = revealed_bottle(gamestate_to_rate) {
-        //once we have our bottle, calculate unknown counts, then start trying colors
+        //first, try to find a solution that doesn't involve the revealed bottle, since if one exists we can
+        //just use that rather than finding a different solution for each possible color
+        let mut without_revealed_gs = gamestate_to_rate.clone();
+        let revealed_bottle = without_revealed_gs.bottles.remove(bottle_idx);
+        let (found_without_revealed, mut sim_state) =
+            if let Some(solution) = Solution::try_new(&without_revealed_gs, 0) {
+                for pour in solution.take_pours() {
+                    without_revealed_gs = pour
+                        .try_apply(&without_revealed_gs)
+                        .expect("invalid pour from solution");
+                }
+                without_revealed_gs
+                    .bottles
+                    .insert(bottle_idx, revealed_bottle)
+                    .expect("failed to re-insert revealed bottle");
+                (true, without_revealed_gs)
+            } else {
+                (false, gamestate_to_rate.clone())
+            };
+
+        //if there's no more depth and we've already found a solution, we can skip
+        //simulating different color posibilities altogether
+        if found_without_revealed && remaining_depth == 0 {
+            return 1.0;
+        }
+
+        //calculate unknown counts, then start trying colors
         let unknown_counts = unknown_counts(gamestate_to_rate);
         let top_idx = bottle.get_top_content_idx().unwrap();
 
         //this will be the sum of the probabilities of any successful outcome
         let mut success_chance = 0.0;
-
-        //sim_state will be the state we set a color in and try to find a solution for.
-        //since we're only making one change, and that change is in the same spot each time, we only
-        //actually need one sim_state for all tests and so we create it outside of the loop.
-        //because we only need one sim_state, we could technically save this clone by taking
-        //gamestate_to_rate instead of borrowing it, but weirdly, borrowing it and cloning appears to be slightly faster
-        let mut sim_state = gamestate_to_rate.clone();
         for (color, probability) in unknown_counts.iter_probabilities() {
             sim_state.bottles[bottle_idx]
                 .try_set_color(top_idx, Some(PartialColoredWaterUnit::Color(color)))
                 .unwrap();
-            if let Some(solution) = Solution::try_new(&sim_state, 0) {
-                let remaining_depth = remaining_depth.saturating_sub(1);
-                if remaining_depth == 0 {
-                    success_chance += probability
-                } else {
-                    let mut next_state = sim_state.clone();
-                    for pour in solution.take_pours() {
-                        next_state = pour
-                            .try_apply(&next_state)
-                            .expect("invalid pour from solution");
+            if found_without_revealed {
+                //we don't need to find a different solution for each color because we already found one that doesn't involve
+                //the revealed bottle and is therefore the same regardless of what color the revealed unit is.
+                success_chance += probability * rate_success_chance(&sim_state, remaining_depth);
+            } else {
+                if let Some(solution) = Solution::try_new(&sim_state, 0) {
+                    if remaining_depth == 0 {
+                        success_chance += probability
+                    } else {
+                        let mut next_state = sim_state.clone();
+                        for pour in solution.take_pours() {
+                            next_state = pour
+                                .try_apply(&next_state)
+                                .expect("invalid pour from solution");
+                        }
+                        success_chance +=
+                            probability * rate_success_chance(&next_state, remaining_depth);
                     }
-                    success_chance +=
-                        probability * rate_success_chance(&next_state, remaining_depth);
                 }
             }
         }
