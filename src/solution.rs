@@ -8,10 +8,10 @@ mod solution_state;
 use solution_state::SolutionState;
 
 mod demystify;
-pub use demystify::{try_demystify_next_step, DemystifyNextStepStats};
+pub use demystify::{DemystifyNextStepStats, try_demystify_next_step};
 
 mod auto_demystify;
-pub use auto_demystify::{auto_demystify, AutoDemystificationResult};
+pub use auto_demystify::{AutoDemystificationResult, auto_demystify};
 
 /// A series of [Pour]s that, when applied to some [SolvableGameState]
 /// in sequence, results in a GameState that is finished.
@@ -193,7 +193,7 @@ fn find_solving_pours<T: SolvableGameState>(
             return;
         }
 
-        let gs_is_solved = predicate(gamestate_to_try);
+        let gs_is_solved = predicate(gamestate_to_try.as_ref());
 
         if gs_is_solved {
             state.finished_gamestates.push(gamestate_to_try_idx);
@@ -207,37 +207,24 @@ fn find_solving_pours<T: SolvableGameState>(
         // only explore deeper than this if the max_depth limit is
         // disabled or we aren't yet at the max_depth
         if layer_idx < max_depth || max_depth == 0 || !cutoff {
-            // the following could theoretically be done in one loop, but borrow rules prevent this.
-            // instead of just cloning, we first create a vector of all new entries that will go into all_gamestates
-            let mut new_pours: Vec<(T, Pour)> = Vec::new();
             for valid_pour in gamestate_to_try.iter_pours() {
                 let new_gs = valid_pour.apply();
                 // only check this gamestate if we haven't already checked it
                 // this means it isn't in tried_gamestates (we didn't generate it)
                 // *and* it isn't the gamestate we started with
-                if !state.all_gamestates.contains_state(&new_gs) {
-                    new_pours.push((new_gs, valid_pour.into()));
+                // Note that `state.all_gamestates_insert` here only gives us a new index if the gamestate actually is new
+                if let Some(new_gs_idx) = state.all_gamestates.insert(new_gs) {
+                    state
+                        .tried_gamestates
+                        .insert(new_gs_idx, (gamestate_to_try_idx, valid_pour.into()));
+
+                    // we use saturating add for the new layer_idx to ensure that if we reach layer 255,
+                    // items on layer 256 aren't said to be on layer 0; if the layer idx is going to
+                    // be incorrect, we'd prefer it to at least never go down
+                    state
+                        .gamestates_to_try
+                        .push_back((layer_idx.saturating_add(1), new_gs_idx));
                 }
-            }
-
-            // since some of the valid pours may be functional duplicates, we need to dedup here
-            new_pours.sort_by(|a, b| a.0.cmp(&b.0));
-            new_pours.dedup_by(|a, b| a.0.eq(&b.0));
-
-            // second, since we no longer need gamestate_to_try, we're no longer borrowing immutably from all_gamestates;
-            // so we are allowed to borrow mutably from it (required to add new gamestates to it)
-            for (new_gs, pour) in new_pours.into_iter() {
-                let new_gs_idx = state.all_gamestates.insert(new_gs);
-
-                state
-                    .tried_gamestates
-                    .insert(new_gs_idx, (gamestate_to_try_idx, pour));
-                // we use saturating add for the new layer_idx to ensure that if we reach layer 255,
-                // items on layer 256 aren't said to be on layer 0; if the layer idx is going to
-                // be incorrect, we'd prefer it to at least never go down
-                state
-                    .gamestates_to_try
-                    .push_back((layer_idx.saturating_add(1), new_gs_idx));
             }
         }
     }

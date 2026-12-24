@@ -21,23 +21,24 @@ impl<GamestateT: SolvableGameState> GameStateMap<GamestateT> {
         }
     }
 
-    /// Inserts a new state and returns its ID
+    /// Tries to insert a new state and returns its ID if successful
+    ///
+    /// Returns [None] when the "new" state already existed
     ///
     /// IDs start at zero and increase by 1 for each inserted state
-    pub fn insert(&mut self, gs: GamestateT) -> usize {
-        let id = self.gamestates_by_id.len();
+    pub fn insert(&mut self, gs: GamestateT) -> Option<usize> {
         let gs = Rc::new(gs);
-        self.gamestates_by_id.push(gs.clone());
-        self.seen_gamestates.insert(gs);
-        id
+        if self.seen_gamestates.insert(gs.clone()) {
+            let id = self.gamestates_by_id.len();
+            self.gamestates_by_id.push(gs);
+            Some(id)
+        } else {
+            None
+        }
     }
     ///Gets a state by its ID
-    pub fn get_state(&self, idx: usize) -> Option<&GamestateT> {
-        self.gamestates_by_id.get(idx).map(|rc| rc.as_ref())
-    }
-    ///Checks to see if a state exists
-    pub fn contains_state(&self, gs: &GamestateT) -> bool {
-        self.seen_gamestates.contains(gs)
+    pub fn get_state(&self, idx: usize) -> Option<Rc<GamestateT>> {
+        self.gamestates_by_id.get(idx).cloned()
     }
 }
 
