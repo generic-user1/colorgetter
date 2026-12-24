@@ -207,6 +207,21 @@ fn find_solving_pours<T: SolvableGameState>(
         // only explore deeper than this if the max_depth limit is
         // disabled or we aren't yet at the max_depth
         if layer_idx < max_depth || max_depth == 0 || !cutoff {
+            /*
+            Rather than add new gamestates to try to the solution state directly,
+            we first add them to this temporary vec `new_gamestates_to_try`. This is for two reasons:
+                1. Adding to a temporary vec lets us save on reallocations. The temporary
+                can be preallocated with as much space as we'll possibly need (which is probably
+                more than we actually *will* need), and after we've evaluated all the pours we *actually*
+                want to check, we can add them to the solution state all at once with `extend`. We could reserve extra space
+                in the solution state directly, but since we almost always preallocate more space than is actually needed,
+                that could cause the solution state to grow far larger than it needs to be.
+                2. Putting all our new states into this lets us sort our states to check before putting them into
+                the solution state. It's not entirely clear to me *why*, but this has a positive effect on reset rate during demystification.
+            */
+            let mut new_gamestates_to_try =
+                Vec::with_capacity(gamestate_to_try.pour_count_upper_bound());
+
             for valid_pour in gamestate_to_try.iter_pours() {
                 let new_gs = valid_pour.apply();
                 // only check this gamestate if we haven't already checked it
@@ -221,11 +236,16 @@ fn find_solving_pours<T: SolvableGameState>(
                     // we use saturating add for the new layer_idx to ensure that if we reach layer 255,
                     // items on layer 256 aren't said to be on layer 0; if the layer idx is going to
                     // be incorrect, we'd prefer it to at least never go down
-                    state
-                        .gamestates_to_try
-                        .push_back((layer_idx.saturating_add(1), new_gs_idx));
+                    new_gamestates_to_try.push((layer_idx.saturating_add(1), new_gs_idx));
                 }
             }
+            //Sorting new_gamestates_to_try by the gamestates themselves before adding them to the solution state.
+            //As mentioned above, we do this because it's reasonably quick and has a positive effect on reset rate
+            //during demystification,though precisely *why* it has that positive effect isn't known.
+            //It *might* be luck, but all testing on both real and generated states shows a small-yet-noteworthy improvement.
+            new_gamestates_to_try
+                .sort_by_key(|(_, gs_idx)| state.all_gamestates.get_state(*gs_idx).unwrap());
+            state.gamestates_to_try.extend(new_gamestates_to_try);
         }
     }
 }

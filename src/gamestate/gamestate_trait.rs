@@ -5,9 +5,9 @@ use crate::{
     gamestate::{Pour, ValidPourIter}
 };
 use crossterm::{
+    QueueableCommand,
     cursor::{MoveDown, MoveLeft},
-    style::{ContentStyle, Print, PrintStyledContent, StyledContent, Stylize},
-    QueueableCommand
+    style::{ContentStyle, Print, PrintStyledContent, StyledContent, Stylize}
 };
 use std::{
     hash::Hash,
@@ -238,6 +238,19 @@ pub trait GameState: Clone {
     /// Returns an iterator over all [ValidPour](crate::gamestate::ValidPour)s you could apply to this GameState
     fn iter_pours(&self) -> ValidPourIter<'_, Self> {
         ValidPourIter::new(self)
+    }
+
+    /// Compute the upper bound of how many [ValidPour](crate::gamestate::ValidPour)s could exist for this GameState
+    /// without actually evaluating what ValidPours exist.
+    ///
+    /// There are almost certainly fewer ValidPours than this upper bound, but there are certainly no more than this upper bound.
+    /// This is useful for preallocating [Vec]s for storing pour-related items
+    fn pour_count_upper_bound(&self) -> usize {
+        //Assume every possible pour (other than self-pours) are valid.
+        //There are N bottles, so the source could be any of those N bottles, and the destination
+        //could be any of the N-1 bottles that aren't the source.
+        let bottle_count = self.get_bottles().len();
+        bottle_count * (bottle_count.saturating_sub(1))
     }
 
     /// Estimate how many pours it would take to finish this GameState.
