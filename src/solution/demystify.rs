@@ -160,6 +160,9 @@ pub fn try_demystify_next_step<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usi
         while let Ok(rated_solution) = results_recv.recv() {
             rated_solutions.push(rated_solution);
         }
+        //sort results by solution index so their order is deterministic; if we didn't do this,
+        //the precise order would be affected by thread timing variance and could be different from run to run
+        rated_solutions.sort_by_key(|r| r.solution_idx);
         let solutions_checked = rated_solutions.len();
         let solution_to_use = shortest_with_path_to_best(rated_solutions);
         solution_to_use.map(|(solution, min_score)| {
@@ -181,15 +184,12 @@ pub fn try_demystify_next_step<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usi
 fn shortest_with_path_to_best<'a, const MAX_BCOUNT: usize, const B_MAX_CAP: usize>(
     mut solutions: Vec<RatedSolution<'a, MAX_BCOUNT, B_MAX_CAP>>
 ) -> Option<(RatedSolution<'a, MAX_BCOUNT, B_MAX_CAP>, usize)> {
-    //find the best scoring solution. if multiple solutions have the same score, prefer those with a lower `solution_idx`
-    //(i.e. that were found first). Track which one is best by index within the solutions vec so it can be removed.
+    //find the best scoring solution
     let mut best_scoring_solution_idx = 0;
     for (idx, solution) in solutions.iter().enumerate() {
         match solutions.get(best_scoring_solution_idx) {
             Some(b) => {
-                if solution.score < b.score
-                    || (solution.score == b.score && solution.solution_idx < b.solution_idx)
-                {
+                if solution.score < b.score {
                     best_scoring_solution_idx = idx;
                 }
             }
